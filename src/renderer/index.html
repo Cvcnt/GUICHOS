@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Controle de Guinchos</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div>
+    <h1>Controle de Guinchos</h1>
+    <div class="sub"><span id="status"><span class="dot"></span>Abrindo dados…</span><span id="who"></span></div>
+    <div class="hdr-tools"><button class="btn" id="usersBtn" type="button">Usuários</button></div>
+  </div>
+  <div class="kpis" aria-live="polite">
+    <div class="kpi"><b id="kCount">—</b><span>Atendimentos</span></div>
+    <div class="kpi"><b id="kTotal">—</b><span>Total</span></div>
+    <div class="kpi"><b id="kBruto">—</b><span>Bruto</span></div>
+    <div class="kpi" id="kPendBox"><b id="kPend">—</b><span>Pendentes</span></div>
+  </div>
+</div></header>
+
+<main>
+<section class="band" id="formBand"><div class="wrap">
+  <div id="roBanner" class="banner hidden">Você tem acesso só de leitura. Peça a um administrador (menu Usuários) para mudar seu papel para Colaborador.</div>
+  <div id="fatal" class="banner hidden"></div>
+  <div class="grid" id="formGrid">
+  <form id="frm" class="card" novalidate autocomplete="off">
+    <fieldset><legend id="frmTitle">Novo atendimento</legend>
+      <div class="f">
+        <label><span>Data <span class="req">*</span></span><input type="date" id="data" required><span class="hint" data-for="data"></span></label>
+        <label>Plantonista<input id="plantonista" list="dl-plantonista"></label>
+        <label><span>Placa <span class="req">*</span></span><input id="placa" list="dl-placa" required><span class="hint" data-for="placa"></span></label>
+        <label>Evento<input id="evento" list="dl-evento" placeholder="PANE, COLISÃO…"></label>
+        <label>Associado<input id="associado" list="dl-associado"></label>
+        <label>Carro/Moto<select id="tipo"><option value="">—</option><option>CARRO</option><option>MOTO</option><option>UTILITÁRIO</option></select></label>
+        <label>Origem<input id="origem" list="dl-origem"></label>
+        <label>Destino<input id="destino" list="dl-destino"></label>
+        <label>Prest./Guincho<input id="prestador" list="dl-prestador"></label>
+        <label>Base guincho<input id="base" list="dl-base"></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>Valores</legend>
+      <div class="f">
+        <label>KM total (cobrança)<input id="kmTotal" inputmode="decimal"><span class="hint" data-for="kmTotal"></span></label>
+        <label>R$ por KM<input id="valorKm" inputmode="decimal"><span class="hint" data-for="valorKm"></span></label>
+        <label>R$ saída<input id="saida" inputmode="decimal"><span class="hint" data-for="saida"></span></label>
+        <label>R$ bruto (informado)<input id="bruto" inputmode="decimal"><span class="hint" data-for="bruto"></span></label>
+      </div>
+      <p class="note">Use vírgula para centavos (ex.: 1.250,50). Embaixo de cada campo aparece como o valor foi entendido. Valores que não dá para entender bloqueiam o salvamento.</p>
+    </fieldset>
+    <fieldset><legend>Combustível (opcional)</legend>
+      <div class="f">
+        <label>KM inicial (odômetro)<input id="kmIni" inputmode="decimal"><span class="hint" data-for="kmIni"></span></label>
+        <label>KM final (odômetro)<input id="kmFim" inputmode="decimal"><span class="hint" data-for="kmFim"></span></label>
+        <label>Óleo consumido (L)<input id="litros" inputmode="decimal"><span class="hint" data-for="litros"></span></label>
+        <label>Preço do litro (R$)<input id="precoLitro" inputmode="decimal"><span class="hint" data-for="precoLitro"></span></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>Confirmações</legend>
+      <div class="chk" id="fConf"></div>
+      <p class="note">Marcação manual: os botões só registram que você fez. Nada é enviado automaticamente.</p>
+    </fieldset>
+    <div class="row">
+      <button class="btn pri" id="saveBtn" type="submit">Adicionar atendimento</button>
+      <button class="btn hidden" id="cancelBtn" type="button">Cancelar edição</button>
+      <button class="btn" id="clearBtn" type="button">Limpar</button>
+      <span class="note">Ctrl+Enter salva</span>
+    </div>
+  </form>
+
+  <aside class="ticket">
+    <div class="card">
+      <div class="note">Total calculado</div>
+      <div class="big" id="tTotal">R$ 0,00</div>
+      <div class="formula" id="tFormula">KM × R$/KM + saída</div>
+      <div class="mini" style="margin-top:14px">
+        <div><b id="tDist">—</b><span>KM rodados (odômetro)</span></div>
+        <div><b id="tMedia">—</b><span>km/l</span></div>
+        <div><b id="tL100">—</b><span>L/100 km</span></div>
+        <div><b id="tCusto">—</b><span>Custo combustível</span></div>
+        <div><b id="tBruto">—</b><span>Bruto</span></div>
+      </div>
+    </div>
+    <div class="alerts" id="tAlerts"></div>
+  </aside>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:34px;margin-bottom:14px">Atendimentos</h2>
+  <div class="tools">
+    <label>Buscar<input id="q" type="search" placeholder="Placa, origem, prestador…"></label>
+    <label>De<input id="de" type="date"></label>
+    <label>Até<input id="ate" type="date"></label>
+  </div>
+  <div class="toggles">
+    <button class="tg" id="tgPend" aria-pressed="false" type="button">Só sem confirmação</button>
+    <button class="tg" id="tgLix" aria-pressed="false" type="button">Lixeira</button>
+    <span style="flex:1"></span>
+    <button class="btn sm" id="expXlsx" type="button">Baixar Excel (.xlsx)</button>
+    <button class="btn sm" id="expCsv" type="button">Baixar CSV</button>
+    <button class="btn sm" id="impBtn" type="button">Importar CSV antigo</button>
+    <input type="file" id="impFile" accept=".csv,text/csv" class="hidden">
+  </div>
+  <div class="sum" id="sum"></div>
+  <div class="card tbl" style="padding:6px 10px">
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Data</th><th>Placa</th><th>Evento</th><th>Percurso</th><th>Prestador</th><th class="n">KM</th><th class="n">Total</th><th class="n">Bruto</th><th class="n">km/l</th><th>Confirmações</th><th>Ações</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    </div>
+    <div class="empty" id="empty">Carregando atendimentos…</div>
+    <div class="row hidden" id="moreRow" style="justify-content:center;padding:10px"><button class="btn sm" id="moreBtn" type="button">Mostrar mais</button></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="row" style="justify-content:space-between;margin-bottom:12px">
+    <h2 style="font-size:34px">Relatório</h2>
+    <label style="flex-direction:row;align-items:center;gap:8px">Agrupar por
+      <select id="grp" style="width:auto"><option value="mes">Mês</option><option value="plantonista">Plantonista</option><option value="prestador">Prestador</option><option value="evento">Evento</option><option value="base">Base</option></select></label>
+  </div>
+  <p class="note" style="margin-top:0">Considera os mesmos filtros da tabela acima. Barra = total calculado.</p>
+  <div class="card bars" id="rep"></div>
+</div></section>
+</main>
+
+<div class="ov" id="ov"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <h3 id="dlgT"></h3><div id="dlgB"></div>
+  <div class="row" style="margin-top:16px;justify-content:flex-end" id="dlgA"></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="hidden">
+  <datalist id="dl-plantonista"></datalist><datalist id="dl-placa"></datalist><datalist id="dl-evento"></datalist><datalist id="dl-associado"></datalist>
+  <datalist id="dl-origem"></datalist><datalist id="dl-destino"></datalist><datalist id="dl-prestador"></datalist><datalist id="dl-base"></datalist>
+</div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
