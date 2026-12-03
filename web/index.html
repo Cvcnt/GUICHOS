@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://llpbtxqcgaoqyosgdrkj.supabase.co wss://llpbtxqcgaoqyosgdrkj.supabase.co; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffcc00">
+<title>Controle de Guinchos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="net" class="netbar hidden" role="status"></div>
+<div id="app"><div class="placeholder">Carregando…</div></div>
+<div class="ov" id="ov"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <h3 id="dlgT"></h3><div id="dlgB"></div>
+  <div class="row" style="margin-top:16px;justify-content:flex-end" id="dlgA"></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+<noscript>Ative o JavaScript para usar o Controle de Guinchos.</noscript>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
