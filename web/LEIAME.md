@@ -4,6 +4,8 @@ Site estático (HTML + JS, sem etapa de build), ligado ao Supabase. Pode ser ins
 (Chrome/Edge: ícone "Instalar" na barra de endereço; celular: "Adicionar à tela inicial").
 
 ## Publicar
+Endereço: https://guinchos-lovat.vercel.app
+
 Hospedado na Vercel (projeto com Root Directory = `web`, sem build; cabeçalhos em `vercel.json`).
 
 ### Alternativa: Cloudflare Pages (grátis, uso comercial permitido)
