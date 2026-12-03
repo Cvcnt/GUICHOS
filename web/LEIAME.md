@@ -3,7 +3,10 @@
 Site estático (HTML + JS, sem etapa de build), ligado ao Supabase. Pode ser instalado como aplicativo
 (Chrome/Edge: ícone "Instalar" na barra de endereço; celular: "Adicionar à tela inicial").
 
-## Publicar na Cloudflare Pages (grátis)
+## Publicar
+Hospedado na Vercel (projeto com Root Directory = `web`, sem build; cabeçalhos em `vercel.json`).
+
+### Alternativa: Cloudflare Pages (grátis, uso comercial permitido)
 1. dash.cloudflare.com → Workers & Pages → Create → Pages → Connect to Git → repositório GUICHOS.
 2. Build command: vazio. Build output directory: `web`. Save and Deploy.
 3. Cada `git push` na `main` publica sozinho.
