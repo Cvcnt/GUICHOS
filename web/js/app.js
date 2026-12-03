@@ -101,9 +101,14 @@ function vigiarSessao() {
   }, 10 * 60000);
 }
 async function sair(motivo) {
+  if (motivo !== 'sessao_expirada' && window.Dados && Dados.pendentes) {
+    const ok = await dialog('Há registros não enviados', `<p>${Dados.pendentes} registro(s) ainda não foram enviados porque está sem internet. Se sair agora, eles ficam guardados neste aparelho e são enviados quando você entrar de novo aqui.</p>`, [['Continuar aqui', false], ['Sair mesmo assim', true, 'pri']]);
+    if (!ok) return;
+  }
   clearInterval(timerSessao); clearInterval(timerAcesso);
   if (perfil && navigator.onLine) await sb.rpc('registrar_evento', { acao: motivo === 'sessao_expirada' ? 'sessao_expirada' : 'saiu', detalhe: {} }).then(() => {}, () => {});
-  perfil = null; ls.del(K_ATIV);
+  perfil = null; ls.del(K_ATIV); ls.del('guinchos-perfil');
+  if (window.Dados) await Dados.encerrar(true);   // apaga a cópia local (computador compartilhado)
   await sb.auth.signOut({ scope: 'local' }).catch(() => {});
   telaLogin(motivo === 'sessao_expirada' ? `Sua sessão terminou após ${horasSessao} horas sem uso. Entre novamente.` : '');
 }
@@ -215,36 +220,110 @@ function telaTrocarSenha() {
 
 /* ---------- área logada ---------- */
 async function carregarPerfil() {
+  const { data: ss } = await sb.auth.getSession();
+  const id = ss.session?.user?.id; if (!id) return null;
+  if (!navigator.onLine) {   // sem internet: usa o perfil guardado deste mesmo usuário
+    try { const c = JSON.parse(ls.get('guinchos-perfil') || 'null'); if (c?.id === id) return c; } catch (_) {}
+    throw new Error('offline');
+  }
   const { data: u } = await sb.auth.getUser();
   if (!u?.user) return null;
   const { data, error } = await sb.from('perfis').select('id, usuario, nome, papel, ativo, trocar_senha').eq('id', u.user.id).maybeSingle();
   if (error) throw error;
+  if (data) ls.set('guinchos-perfil', JSON.stringify(data));
   return data;
 }
+
+/* contexto compartilhado com as telas */
+const App = window.App = {
+  sb, esc, toast, dialog, ls,
+  get perfil() { return perfil; },
+  cad: { guinchos: [], motoristas: [], perfis: [], config: {}, fila: [] },
+  hoje: () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); },
+  quando: iso => iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—',
+  nm(id) { if (!id) return '—'; if (perfil && id === perfil.id) return 'você'; return App.cad.perfis.find(p => p.id === id)?.nome || 'alguém'; },
+  nomeGuincho: id => App.cad.guinchos.find(g => g.id === id)?.nome || '',
+  nomeMotorista: id => App.cad.motoristas.find(m => m.id === id)?.nome || '',
+  baixar(nome, dados, tipo) {
+    const url = URL.createObjectURL(new Blob([dados], { type: tipo }));
+    const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
+  _xlsx: null,
+  carregarXlsx() {
+    return App._xlsx ??= new Promise((ok, no) => {
+      if (window.XLSX) return ok(window.XLSX);
+      const s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js';
+      s.onload = () => ok(window.XLSX); s.onerror = () => { App._xlsx = null; no(); }; document.head.appendChild(s);
+    });
+  },
+  async recarregarCadastros() {
+    if (!navigator.onLine) return;
+    const [g, m, p, c, f] = await Promise.all([
+      sb.from('guinchos').select('*').order('nome'), sb.from('motoristas').select('*').order('ordem'),
+      sb.from('perfis').select('id, usuario, nome, papel, ativo, ultimo_acesso').order('nome'),
+      sb.from('config').select('chave, valor'), sb.from('fila_proximos').select('*')]);
+    if ([g, m, p, c, f].some(x => x.error)) return;
+    App.cad = { guinchos: g.data, motoristas: m.data, perfis: p.data, config: Object.fromEntries(c.data.map(x => [x.chave, x.valor])), fila: f.data };
+    ls.set('guinchos-cad:' + perfil?.id, JSON.stringify(App.cad));
+    if (+App.cad.config.sessao_inatividade_horas > 0) horasSessao = +App.cad.config.sessao_inatividade_horas;
+    window.TelaAtendimentos?.cadastrosMudaram(); telaAtual?.atualizar?.();
+  }
+};
+const recarregarFila = (() => { let t; return () => { clearTimeout(t); t = setTimeout(async () => {
+  if (!navigator.onLine || !perfil) return;
+  const { data } = await sb.from('fila_proximos').select('*'); if (data) { App.cad.fila = data; window.TelaAtendimentos?.cadastrosMudaram(); telaAtual?.atualizar?.(); }
+}, 600); }; })();
+addEventListener('guinchos:fila', recarregarFila);
+addEventListener('guinchos:cadastros', () => App.recarregarCadastros());
+
+let telaAtual = null;
+function barraEstado() {
+  const b = $('#estado'); if (!b) return;
+  const pend = Dados.pendentes, probs = Dados.problemas.length;
+  b.className = 'estado ' + (!navigator.onLine ? 'off' : pend || probs ? 'warn' : 'on');
+  b.innerHTML = !navigator.onLine ? `<span class="dot"></span>Sem internet${pend ? ` · <b>${pend}</b> registro(s) guardado(s) neste aparelho, serão enviados quando a conexão voltar` : ' · você pode continuar registrando'}`
+    : pend ? `<span class="dot"></span>Enviando ${pend} registro(s)…` : `<span class="dot on"></span>Ao vivo · alterações de outras pessoas aparecem sozinhas`;
+}
+
 async function entrar() {
   let p;
   try { p = await carregarPerfil(); }
-  catch (_) { return telaErro('Não foi possível carregar seus dados. Verifique a internet.'); }
+  catch (e) { return telaErro(e?.message === 'offline' ? 'Sem internet e sem dados guardados neste aparelho. Conecte-se para entrar.' : 'Não foi possível carregar seus dados. Verifique a internet.'); }
   if (!p) { await sb.auth.signOut({ scope: 'local' }); return telaLogin('', 'Usuário sem cadastro no sistema. Fale com o gestor.'); }
   if (!p.ativo) { await sb.auth.signOut({ scope: 'local' }); return telaLogin('', 'Usuário bloqueado. Fale com o gestor.'); }
   perfil = p;
   if (p.trocar_senha) return telaTrocarSenha();
-  const { data: cfg } = await sb.from('config').select('valor').eq('chave', 'sessao_inatividade_horas').maybeSingle();
-  if (cfg && +cfg.valor > 0) horasSessao = +cfg.valor;
+  try { const c = JSON.parse(ls.get('guinchos-cad:' + p.id) || 'null'); if (c) App.cad = c; } catch (_) {}
+  if (+App.cad.config?.sessao_inatividade_horas > 0) horasSessao = +App.cad.config.sessao_inatividade_horas;
   marcarAtividade(); vigiarSessao();
-  sb.rpc('registrar_acesso').then(() => {}, () => {});
+  if (navigator.onLine) sb.rpc('registrar_acesso').then(() => {}, () => {});
   rota();
+  await App.recarregarCadastros();
+  await Dados.iniciar(sb, p.id, () => { window.TelaAtendimentos?.atualizar(); telaAtual?.atualizar?.(); barraEstado(); });
+  addEventListener('online', () => App.recarregarCadastros());
 }
 function telaErro(m) { moldura(`<h2>Ops</h2><div class="msg err">${esc(m)}</div><button class="btn pri" id="eTent">Tentar de novo</button>`); $('#eTent').onclick = iniciar; }
 
 const ROTAS = {
-  atendimentos: { nome: 'Atendimentos', render: telaAtendimentos },
-  usuarios: { nome: 'Usuários', render: telaUsuarios, gestor: true }
+  painel: { nome: 'Painel', gestor: true, render: el => TelasGestor.painel(el, App) },
+  atendimentos: { nome: 'Atendimentos', render: el => { TelaAtendimentos.montar(el, App); return null; } },
+  dias: { nome: 'Dias trabalhados', gestor: true, render: el => TelasGestor.dias(el, App) },
+  cadastros: { nome: 'Cadastros', gestor: true, render: el => TelasGestor.cadastros(el, App) },
+  usuarios: { nome: 'Usuários', gestor: true, render: el => { telaUsuarios(el); return null; } },
+  auditoria: { nome: 'Auditoria', gestor: true, render: el => TelasGestor.auditoria(el, App) }
 };
-function rota() {
+let rotaAtual = null;
+async function rota() {
   if (!perfil) return;
   let r = (location.hash || '#atendimentos').slice(1);
   if (!ROTAS[r] || (ROTAS[r].gestor && perfil.papel !== 'gestor')) r = 'atendimentos';
+  if (rotaAtual === 'atendimentos' && r !== 'atendimentos' && window.TelaAtendimentos?.temAlteracao()) {
+    if (!await dialog('Sair sem salvar?', '<p>O formulário de atendimento tem alterações que ainda não foram salvas.</p>', [['Continuar no formulário', false], ['Sair sem salvar', true, 'pri']])) {
+      history.replaceState(null, '', '#atendimentos'); return;
+    }
+  }
+  rotaAtual = r;
   const links = Object.entries(ROTAS).filter(([, v]) => !v.gestor || perfil.papel === 'gestor')
     .map(([k, v]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ''}>${v.nome}</a>`).join('');
   $('#app').innerHTML = `<header class="band"><div class="wrap" style="display:block">
@@ -252,19 +331,15 @@ function rota() {
       <nav class="topnav">${links}<span class="sp"></span>
         <span class="who">${esc(perfil.nome)} <span class="pill ${perfil.papel === 'gestor' ? 'g' : 'a'}">${perfil.papel === 'gestor' ? 'Gestor' : 'Atendente'}</span></span>
         <button class="btn sm" id="bSair" type="button" style="background:transparent;border-color:#17191b;color:#17191b">Sair</button></nav>
+      <div id="estado" class="estado"></div>
     </div></header><main id="tela"></main>`;
   $('#bSair').onclick = () => sair('saiu');
-  ROTAS[r].render($('#tela'));
+  telaAtual = ROTAS[r].render($('#tela')) || null;
+  barraEstado();
+  scrollTo(0, 0);
 }
 addEventListener('hashchange', rota);
-
-function telaAtendimentos(el) {
-  el.innerHTML = `<section class="band"><div class="wrap"><div class="card placeholder">
-    <h2 style="font-size:30px;color:var(--ink);margin-bottom:8px">Atendimentos</h2>
-    <p>O registro de atendimentos ligado ao banco online chega na próxima etapa.</p>
-    ${perfil.papel === 'gestor' ? '<p><a href="#usuarios">Enquanto isso, cadastre a equipe em Usuários →</a></p>' : ''}
-  </div></div></section>`;
-}
+addEventListener('online', () => barraEstado()); addEventListener('offline', () => barraEstado());
 
 /* ---------- Usuários (gestor) ---------- */
 async function telaUsuarios(el) {
@@ -315,6 +390,7 @@ async function carregarUsuarios() {
   const tb = $('#uTb'); if (!tb) return;
   if (error) { tb.innerHTML = `<tr><td colspan="6" class="empty">Não foi possível carregar. Verifique a internet.</td></tr>`; return; }
   usuariosCache = data;
+  App.recarregarCadastros();
   tb.innerHTML = data.map(u => {
     const eu = u.id === perfil.id;
     const sit = !u.ativo ? '<span class="pill off">Bloqueado</span>' : u.trocar_senha ? '<span class="pill warn">Aguardando 1º acesso</span>' : '<span class="pill a">Ativo</span>';

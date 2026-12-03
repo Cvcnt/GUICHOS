@@ -1,7 +1,7 @@
 /* Service worker: guarda os arquivos do site para abrir sem internet.
    Nunca guarda respostas do Supabase (dados e login sempre vão ao servidor). */
-const VERSAO = 'guinchos-v2.0.1';
-const ARQUIVOS = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/core.js', 'js/app.js', 'vendor/supabase.js',
+const VERSAO = 'guinchos-v2.1.0';
+const ARQUIVOS = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/core.js', 'js/dados.js', 'js/atendimentos.js', 'js/gestor.js', 'js/app.js', 'vendor/supabase.js', 'vendor/xlsx.full.min.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-180.png',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',
   'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];
