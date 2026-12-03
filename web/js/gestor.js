@@ -73,14 +73,14 @@ function painel(el) {
     const no = (a, b) => todos.filter(r => r.data >= a && r.data <= b);
     const L = no(de, ate), P = no(ade, aate), s = resumo(L), p = resumo(P);
     el.querySelector('#pDesc').textContent = `${dBR(de)} a ${dBR(ate)} (${dias} dia${dias > 1 ? 's' : ''}) · comparação com ${dBR(ade)} a ${dBR(aate)}`;
-    const k = (rot, val, v, link) => `<div class="kcard${link ? ' link' : ''}" ${link ? `data-ir="${link}"` : ''}><span>${rot}</span><b>${val}</b>${v || ''}</div>`;
+    const k = (rot, val, v, link, alerta) => `<div class="kcard${link ? ' link' : ''}${alerta ? ' alerta' : ''}" ${link ? `data-ir="${link}"` : ''}><span>${rot}</span><b>${val}</b>${v || ''}</div>`;
     el.querySelector('#pKpis').innerHTML = [
       k('Atendimentos', N(s.n, 0), variacao(s.n, p.n)), k('Total calculado', R(s.t), variacao(s.t, p.t)),
       k('Bruto informado', R(s.b), variacao(s.b, p.b)), k('Bruto − calculado', R(s.dif), '<span class="var">só onde há bruto</span>'),
       k('Valor médio', R(s.ticket), variacao(s.ticket, p.ticket)), k('KM cobrados', N(s.km, 0), variacao(s.km, p.km)),
       k('Custo combustível', R(s.custo || null), variacao(s.custo, p.custo, true)), k('Média km/l', N(s.kml, 2), ''),
-      k('Sem confirmação', N(s.pend, 0), '<span class="var">ver na lista →</span>', 'pend'),
-      k('Editadas sem revisão', N(s.edit, 0), '<span class="var">ver na lista →</span>', 'edit')
+      k('Sem confirmação', s.n ? N(s.pend, 0) : '—', s.n ? `<span class="var">${s.pend ? 'ver na lista →' : 'todos confirmados'}</span>` : '<span class="var">nenhum atendimento</span>', s.pend ? 'pend' : '', s.pend > 0),
+      k('Editadas sem revisão', N(s.edit, 0), `<span class="var">${s.edit ? 'ver na lista →' : 'nada a revisar'}</span>`, s.edit ? 'edit' : '', s.edit > 0)
     ].join('');
     // evolução: por dia (até 62 dias) ou por mês
     const porDia = dias <= 62, ev = new Map();
@@ -93,7 +93,7 @@ function painel(el) {
       <div class="cols-leg"><span>${esc(porDia ? dBR(evol[0]?.[0]) : evol[0]?.[0] || '')}</span><span>${esc(porDia ? dBR(evol.at(-1)?.[0]) : evol.at(-1)?.[0] || '')}</span></div></div>`;
     const conf = CONF.map(([kk, l]) => { const ap = L.filter(r => kk !== 'sga' || isCol(r)); return [l, ap.filter(r => !(r.conf || {})[kk]).length, ap.length + ' aplicáveis']; });
     el.querySelector('#pGraf').innerHTML = colunas +
-      barras('Por guincho / prestador', agrupar(L, r => r.guinchoId ? A.nomeGuincho(r.guinchoId) : r.prestador), R) +
+      barras('Por base de guincho', agrupar(L, r => r.guinchoId ? A.nomeGuincho(r.guinchoId) : r.base), R) +
       barras('Por atendente', agrupar(L, r => A.nm(r.criadoPor)), R) +
       barras('Por motorista', agrupar(L.filter(r => r.motoristaId), r => A.nomeMotorista(r.motoristaId)), R) +
       barras('Por evento', agrupar(L, r => r.evento), R) +
@@ -220,9 +220,9 @@ function cadastros(el) {
     <h2 style="font-size:34px;margin-bottom:14px">Cadastros</h2>
     <div class="g2">
       <div class="card">
-        <h3 class="h3">Guinchos e ordem dos motoristas</h3>
+        <h3 class="h3">Bases de guincho e ordem dos motoristas</h3>
         <p class="note" style="margin-top:0">A fila segue a ordem abaixo: depois de quem fez o último serviço vem o próximo da lista; depois do último, volta ao primeiro. Motorista desativado sai da fila, mas o histórico dele continua.</p>
-        <form id="gNovo" class="row" novalidate><input id="gNome" placeholder="Nome do guincho (ex.: ALAGOINHAS)" maxlength="60" style="flex:1"><button class="btn pri" type="submit">Adicionar guincho</button></form>
+        <form id="gNovo" class="row" novalidate><input id="gNome" placeholder="Nome da base (ex.: ALAGOINHAS)" maxlength="60" style="flex:1"><button class="btn pri" type="submit">Adicionar base</button></form>
         <div id="gLista" style="margin-top:14px"></div>
       </div>
       <div class="card">
@@ -231,7 +231,7 @@ function cadastros(el) {
         <form id="cfgForm" class="f" novalidate>
           <label>R$ por KM<input id="cKm" inputmode="decimal"><span class="hint" id="cKmH"></span></label>
           <label>R$ saída<input id="cSaida" inputmode="decimal"><span class="hint" id="cSaidaH"></span></label>
-          <label>Sessão expira após (horas sem uso)<input id="cHoras" inputmode="numeric"></label>
+          <label>Sessão (horas sem uso)<input id="cHoras" inputmode="numeric"><span class="hint">depois disso pede a senha</span></label>
         </form>
         <div class="row" style="margin-top:12px"><button class="btn pri" id="cfgSalvar" type="button">Salvar valores</button></div>
       </div>
@@ -252,12 +252,12 @@ function cadastros(el) {
           <button class="btn sm" data-a="renM">Renomear</button><button class="btn sm ${m.ativo ? 'danger' : ''}" data-a="togM">${m.ativo ? 'Desativar' : 'Reativar'}</button></span></li>`).join('') || '<li class="note">Nenhum motorista.</li>'}</ol>
         ${g.ativo ? `<form class="row mNovo" novalidate><input placeholder="Nome do motorista" maxlength="60" style="flex:1"><button class="btn sm" type="submit">Adicionar motorista</button></form>` : ''}
       </div>`;
-    }).join('') : '<p class="note">Nenhum guincho cadastrado.</p>';
+    }).join('') : '<p class="note">Nenhuma base cadastrada.</p>';
   };
   const ok = (res, msg) => { if (res.error) { A.toast(res.error.code === '23505' ? 'Esse nome já existe.' : 'Não foi possível salvar.'); return false; } if (msg) A.toast(msg); A.recarregarCadastros(); return true; };
   $('#gNovo').onsubmit = async e => {
-    e.preventDefault(); const nome = $('#gNome').value.trim(); if (nome.length < 2) return A.toast('Informe o nome do guincho');
-    if (ok(await A.sb.from('guinchos').insert({ nome }), 'Guincho adicionado')) $('#gNome').value = '';
+    e.preventDefault(); const nome = $('#gNome').value.trim(); if (nome.length < 2) return A.toast('Informe o nome da base');
+    if (ok(await A.sb.from('guinchos').insert({ nome }), 'Base adicionada')) $('#gNome').value = '';
   };
   $('#gLista').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target.closest('.mNovo'); if (!f) return;
@@ -278,7 +278,7 @@ function cadastros(el) {
     switch (b.dataset.a) {
       case 'renG': return renomear(g.nome, 'guinchos', gid);
       case 'renM': return renomear(m.nome, 'motoristas', mid);
-      case 'togG': return ok(await A.sb.from('guinchos').update({ ativo: !g.ativo }).eq('id', gid), g.ativo ? 'Guincho desativado' : 'Guincho reativado');
+      case 'togG': return ok(await A.sb.from('guinchos').update({ ativo: !g.ativo }).eq('id', gid), g.ativo ? 'Base desativada' : 'Base reativada');
       case 'togM': {
         const ordem = m.ativo ? m.ordem : Math.max(0, ...A.cad.motoristas.filter(x => x.guincho_id === gid).map(x => x.ordem)) + 1;
         return ok(await A.sb.from('motoristas').update({ ativo: !m.ativo, ordem }).eq('id', mid), m.ativo ? 'Motorista desativado' : 'Motorista reativado (no fim da fila)');

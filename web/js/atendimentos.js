@@ -3,6 +3,7 @@
 'use strict';
 const C = window.Core;
 const { TXT, NUM, LBL, MONEY, CONF, R, N, dBR, parseBR, total, dist, media, l100, custo, isCol, pend } = C;
+const TXT_FORM = TXT.filter(k => k !== 'base');   // base vem do guincho selecionado
 const PAGE = 300;
 const ROTULO_HIST = {
   data: 'Data', plantonista: 'Plantonista', placa: 'Placa', evento: 'Evento', associado: 'Associado', origem: 'Origem',
@@ -52,8 +53,9 @@ function proximo(gid) { return A.cad.fila.find(f => f.guincho_id === gid) || nul
 function renderQuadroFila() {
   const q = $('#quadroFila'); if (!q) return;
   const gs = A.cad.guinchos.filter(g => g.ativo);
-  if (!gs.length) { q.innerHTML = A.perfil.papel === 'gestor' ? '<p class="note">Cadastre guinchos e motoristas em <a href="#cadastros">Cadastros</a> para ver a fila aqui.</p>' : ''; return; }
-  q.innerHTML = `<div class="fila">${gs.map(g => {
+  q.classList.toggle('hidden', !gs.length && A.perfil.papel !== 'gestor');
+  if (!gs.length) { q.innerHTML = '<p class="note" style="margin:0">Cadastre as bases de guincho e os motoristas em <a href="#cadastros">Cadastros</a> para a fila aparecer aqui.</p>'; return; }
+  q.innerHTML = `<div class="fila-tit">Próximo motorista</div><div class="fila">${gs.map(g => {
     const f = proximo(g.id);
     return `<div class="fila-i"><span class="note">${A.esc(g.nome)}</span><b>${A.esc(f?.proximo_motorista || '—')}</b>
       <span class="note">${f?.ultimo_motorista ? 'último: ' + A.esc(f.ultimo_motorista) : 'sem serviços ainda'}</span></div>`;
@@ -82,10 +84,11 @@ function atualizarTroca() {
 /* ---------- formulário ---------- */
 function readForm() {
   const r = { data: $('#data').value, tipo: $('#tipo').value }, numErrs = {};
-  for (const k of TXT) r[k] = $('#' + k).value.trim().toUpperCase();
+  for (const k of TXT_FORM) r[k] = $('#' + k).value.trim().toUpperCase();
   for (const k of NUM) { const p = parseBR($('#' + k).value); if (!p.ok) numErrs[k] = p.msg; r[k] = p.ok ? p.v : null; }
   r.conf = { ...formConf };
   r.guinchoId = $('#guincho').value || null; r.motoristaId = $('#motorista').value || null;
+  r.base = r.guinchoId ? nomeGuincho(r.guinchoId) : (editOrig?.base || '');
   if (editId) {   // na edição, a fila não é recalculada: mantém o que foi registrado
     r.motoristaSugeridoId = editOrig?.motoristaSugeridoId || null;
     r.motivoTroca = r.motoristaId === editOrig?.motoristaId ? (editOrig?.motivoTroca || '') : '';
@@ -119,7 +122,7 @@ function updateTicket() {
   for (const m of C.alerts(r, Dados.lista(), editId)) al.push(['', m]);
   $('#tAlerts').innerHTML = al.map(([c, m]) => `<div class="al ${c}">${A.esc(m)}</div>`).join('');
   $('#fConf').innerHTML = CONF.map(([k, l]) => (k !== 'sga' || isCol(r))
-    ? `<button type="button" class="chip ${formConf[k] ? 'ok' : ''}" data-k="${k}" aria-pressed="${!!formConf[k]}">${l}</button>`
+    ? `<button type="button" class="chip ${formConf[k] ? 'ok' : 'neutro'}" data-k="${k}" aria-pressed="${!!formConf[k]}">${l}</button>`
     : `<span class="chip na" title="Só em caso de colisão">SGA (só colisão)</span>`).join('');
 }
 function ultimoMeu() { return Dados.lista().filter(x => !x.excluido && x.criadoPor === A.perfil.id).sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''))[0]; }
@@ -138,7 +141,7 @@ function resetForm(keepData) {
 }
 function fill(r) {
   $('#data').value = r.data || ''; $('#tipo').value = r.tipo || '';
-  for (const k of TXT) $('#' + k).value = r[k] || '';
+  for (const k of TXT_FORM) $('#' + k).value = r[k] || '';
   for (const k of NUM) $('#' + k).value = C.numToInput(r[k]);
   formConf = { ...(r.conf || {}) };
   $('#guincho').innerHTML = opcoesGuincho(r.guinchoId); $('#guincho').value = r.guinchoId || '';
@@ -243,27 +246,32 @@ function render() {
   const list = filtrada(), act = Dados.lista().filter(r => !r.excluido);
   const sT = list.reduce((s, r) => s + total(r), 0), sB = list.reduce((s, r) => s + (r.bruto || 0), 0), sKm = list.reduce((s, r) => s + (r.kmTotal || 0), 0);
   const fuel = list.filter(r => dist(r) != null && r.litros > 0), fd = fuel.reduce((s, r) => s + dist(r), 0), fl = fuel.reduce((s, r) => s + r.litros, 0), fc = list.reduce((s, r) => s + (custo(r) || 0), 0);
+  // indicadores: sempre sobre a MESMA lista mostrada na tabela (respeita busca, período e filtros)
+  const ativos = list.filter(r => !r.excluido), np = ativos.filter(pend).length;
   $('#kCount').textContent = N(list.length, 0); $('#kTotal').textContent = R(sT); $('#kBruto').textContent = R(sB);
-  const np = act.filter(pend).length; $('#kPend').textContent = np ? N(np, 0) : 'Tudo confirmado'; $('#kPendBox').classList.toggle('alert', np > 0);
-  $('#sum').innerHTML = `<span><b>${N(list.length, 0)}</b> no filtro</span><span>KM cobrados <b>${N(sKm)}</b></span><span>Rodados (odômetro) <b>${N(fd)}</b></span><span>Óleo <b>${N(fl)} L</b></span><span>Média <b>${fl ? N(fd / fl, 2) : '—'} km/l</b></span><span>Custo combustível <b>${R(fc || null)}</b></span>`;
+  $('#kPend').textContent = ativos.length ? N(np, 0) : '—';
+  $('#kPendSub').textContent = !ativos.length ? 'nenhum atendimento no filtro' : np ? (np === 1 ? 'atendimento com confirmação faltando' : 'atendimentos com confirmação faltando') : 'todos confirmados';
+  $('#kPendBox').classList.toggle('alerta', np > 0); $('#kPendBox').classList.toggle('certo', ativos.length > 0 && np === 0);
+  $('#sum').innerHTML = `<span>KM cobrados <b>${N(sKm)}</b></span><span>Rodados (odômetro) <b>${N(fd)}</b></span><span>Óleo <b>${N(fl)} L</b></span><span>Média <b>${fl ? N(fd / fl, 2) : '—'} km/l</b></span><span>Custo combustível <b>${R(fc || null)}</b></span>`;
   $('#tb').innerHTML = list.slice(0, limit).map(r => {
     const p = pend(r), pode = podeEditar(r), c = r.conf || {};
+    const CURTO = { guilherme: 'Guilherme', grupo: 'Grupo', planilha: 'Planilha', sga: 'SGA' };
     const chips = CONF.map(([k, l]) => (k !== 'sga' || isCol(r))
-      ? `<button type="button" class="chip ${c[k] ? 'ok' : ''}" data-k="${k}" ${pode && !r.excluido ? '' : 'disabled'} title="${l}">${l.replace('Enviado p/ ', '').replace('Registrado no ', '')}</button>` : '').join('');
+      ? `<button type="button" class="chip ${c[k] ? 'ok' : ''}" data-k="${k}" ${pode && !r.excluido ? '' : 'disabled'} title="${l}: ${c[k] ? 'feito' : 'falta'}">${CURTO[k]}</button>` : '').join('');
     const acts = r.excluido
       ? `${pode ? '<button class="btn sm" data-a="restaurar">Restaurar</button>' : ''}<button class="btn sm" data-a="hist">Histórico</button>`
       : `${pode ? '<button class="btn sm" data-a="editar">Editar</button>' : ''}<button class="btn sm" data-a="msg">Copiar msg</button><button class="btn sm" data-a="hist">Histórico</button>${pode ? '<button class="btn sm danger" data-a="lixeira">Excluir</button>' : ''}`;
-    const situ = [r._pendente === 'aguardando' ? '<span class="pill warn">Aguardando envio</span>' : '', tagEditada(r),
-      `<div class="note">por ${A.esc(A.nm(r.criadoPor))}${r.criadoOfflineEm ? ' · sem internet' : ''}</div>`,
-      r.excluido ? `<div class="note">Excluído por ${A.esc(A.nm(r.excluidoPor))}</div>` : ''].join('');
+    const tags = [r._pendente === 'aguardando' ? '<span class="pill warn">Aguardando envio</span>' : '', tagEditada(r)].filter(Boolean).join('');
+    const quem = `<div class="note">por ${A.esc(A.nm(r.criadoPor))}${r.criadoOfflineEm ? ' · sem internet' : ''}</div>` +
+      (r.excluido ? `<div class="note">excluído por ${A.esc(A.nm(r.excluidoPor))}</div>` : '');
     return `<tr data-id="${A.esc(r.id)}" class="${r.excluido ? '' : p ? 'pend' : 'ok'}">
-      <td style="white-space:nowrap">${A.esc(dBR(r.data))}</td>
-      <td><span class="plate">${A.esc(r.placa)}</span>${r.tipo ? `<div class="note">${A.esc(r.tipo)}</div>` : ''}</td>
+      <td style="white-space:nowrap">${A.esc(dBR(r.data))}${quem}</td>
+      <td><span class="plate">${A.esc(r.placa)}</span>${r.tipo ? `<div class="note">${A.esc(r.tipo)}</div>` : ''}${tags ? `<div class="tags">${tags}</div>` : ''}</td>
       <td>${A.esc(r.evento)}${r.associado ? `<div class="note">${A.esc(r.associado)}</div>` : ''}</td>
       <td>${A.esc(r.origem)}${r.destino ? ' → ' + A.esc(r.destino) : ''}</td>
-      <td>${A.esc(r.guinchoId ? nomeGuincho(r.guinchoId) : r.prestador)}${r.motoristaId ? `<div class="note">${A.esc(nomeMotorista(r.motoristaId))}</div>` : r.base ? `<div class="note">${A.esc(r.base)}</div>` : ''}</td>
+      <td>${A.esc(r.guinchoId ? nomeGuincho(r.guinchoId) : r.base)}${r.motoristaId ? `<div class="note">${A.esc(nomeMotorista(r.motoristaId))}</div>` : ''}${r.prestador ? `<div class="note">${A.esc(r.prestador)}</div>` : ''}</td>
       <td class="n">${A.esc(N(r.kmTotal))}</td><td class="n"><b>${A.esc(R(total(r)))}</b></td><td class="n">${A.esc(R(r.bruto))}</td>
-      <td><div class="chk">${chips}</div></td><td>${situ}</td>
+      <td><div class="chk chk-tb">${chips}</div></td>
       <td><div class="acts">${acts}</div></td></tr>`;
   }).join('');
   $('#moreRow').classList.toggle('hidden', list.length <= limit);
@@ -309,11 +317,7 @@ function montar(container, app) {
   const gestor = A.perfil.papel === 'gestor';
   el.innerHTML = `
 <section class="band" id="formBand"><div class="wrap">
-  <div id="quadroFila" class="card" style="margin-bottom:18px;padding:14px 18px"></div>
-  <div class="kpis kpis-band" aria-live="polite">
-    <div class="kpi"><b id="kCount">—</b><span>Atendimentos</span></div><div class="kpi"><b id="kTotal">—</b><span>Total</span></div>
-    <div class="kpi"><b id="kBruto">—</b><span>Bruto</span></div><div class="kpi" id="kPendBox"><b id="kPend">—</b><span>Pendentes</span></div>
-  </div>
+  <div id="quadroFila" class="card fila-card"></div>
   <div class="grid">
   <form id="frm" class="card" novalidate autocomplete="off">
     <fieldset><legend id="frmTitle">Novo atendimento</legend>
@@ -326,16 +330,11 @@ function montar(container, app) {
         <label>Carro/Moto<select id="tipo"><option value="">—</option><option>CARRO</option><option>MOTO</option><option>UTILITÁRIO</option></select></label>
         <label>Origem<input id="origem"></label>
         <label>Destino<input id="destino"></label>
-        <label>Prest./Guincho<input id="prestador"></label>
-        <label>Base guincho<input id="base"></label>
-      </div>
-    </fieldset>
-    <fieldset><legend>Guincho e motorista</legend>
-      <div class="f">
-        <label>Guincho (fila)<select id="guincho"></select></label>
+        <label>Prestador<input id="prestador"></label>
+        <label>Base guincho<select id="guincho"></select></label>
         <label>Motorista<select id="motorista" disabled></select><span class="hint" id="fFilaHint"></span></label>
       </div>
-      <div id="trocaBox" class="hidden" style="margin-top:10px"><label>Motivo de não ser o motorista da vez <span class="req">*</span><input id="motivoTroca" maxlength="200" placeholder="Folga, já em serviço, mais perto…"></label></div>
+      <div id="trocaBox" class="hidden" style="margin-top:12px"><label>Motivo de não ser o motorista da vez <span class="req">*</span><input id="motivoTroca" maxlength="200" placeholder="Folga, já em serviço, mais perto…"></label></div>
     </fieldset>
     <fieldset><legend>Valores</legend>
       <div class="f">
@@ -391,22 +390,28 @@ function montar(container, app) {
     <button class="btn sm" id="expCsv" type="button">Baixar CSV</button>
     ${gestor ? '<button class="btn sm" id="impBtn" type="button">Importar CSV antigo</button><input type="file" id="impFile" accept=".csv,text/csv" class="hidden">' : ''}
   </div>
+  <div class="kgrid kgrid-4" aria-live="polite">
+    <div class="kcard"><span>Atendimentos no filtro</span><b id="kCount">—</b></div>
+    <div class="kcard"><span>Total calculado</span><b id="kTotal">—</b></div>
+    <div class="kcard"><span>Bruto informado</span><b id="kBruto">—</b></div>
+    <button type="button" class="kcard link" id="kPendBox" title="Mostrar só os que têm confirmação faltando"><span>Sem confirmação</span><b id="kPend">—</b><span class="var" id="kPendSub"></span></button>
+  </div>
   <div class="sum" id="sum"></div>
   <div class="card tbl" style="padding:6px 10px"><div class="scroll"><table class="stack">
-    <thead><tr><th>Data</th><th>Placa</th><th>Evento</th><th>Percurso</th><th>Guincho</th><th class="n">KM</th><th class="n">Total</th><th class="n">Bruto</th><th>Confirmações</th><th>Situação</th><th>Ações</th></tr></thead>
+    <thead><tr><th>Data</th><th>Placa</th><th>Evento</th><th>Percurso</th><th>Base / motorista</th><th class="n">KM</th><th class="n">Total</th><th class="n">Bruto</th><th>Confirmações</th><th>Ações</th></tr></thead>
     <tbody id="tb"></tbody></table></div>
     <div class="empty" id="empty">Carregando atendimentos…</div>
     <div class="row hidden" id="moreRow" style="justify-content:center;padding:10px"><button class="btn sm" id="moreBtn" type="button">Mostrar mais</button></div>
   </div>
 </div></section>`;
-  for (const k of TXT) sugestoes($('#' + k), k);
+  for (const k of TXT_FORM) sugestoes($('#' + k), k);
   $('#guincho').innerHTML = opcoesGuincho(null);
   $('#guincho').addEventListener('change', () => { atualizarMotorista(true); updateTicket(); });
   $('#motorista').addEventListener('change', () => { atualizarTroca(); updateTicket(); });
   $('#fConf').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; formConf[b.dataset.k] = !formConf[b.dataset.k]; dirty = true; updateTicket(); });
   const frm = $('#frm');
   frm.addEventListener('input', e => {
-    if (TXT.includes(e.target.id)) { const p = e.target.selectionStart; e.target.value = e.target.value.toUpperCase(); try { e.target.setSelectionRange(p, p); } catch (_) {} }
+    if (TXT_FORM.includes(e.target.id)) { const p = e.target.selectionStart; e.target.value = e.target.value.toUpperCase(); try { e.target.setSelectionRange(p, p); } catch (_) {} }
     dirty = true; updateTicket();
   });
   frm.addEventListener('change', updateTicket);
@@ -441,6 +446,7 @@ function montar(container, app) {
   if (vindo === 'edit' && gestor) { soEdit = true; $('#tgEdit').setAttribute('aria-pressed', 'true'); }
   if (vindo) setTimeout(() => $('#tb').closest('section').scrollIntoView(), 50);
   $('#moreBtn').onclick = () => { limit += PAGE; render(); };
+  $('#kPendBox').onclick = () => { showPend = !showPend; $('#tgPend').setAttribute('aria-pressed', showPend); limit = PAGE; render(); };
   $('#expCsv').onclick = () => exportar('csv'); $('#expXlsx').onclick = () => exportar('xlsx');
   if (gestor) { $('#impBtn').onclick = () => $('#impFile').click(); $('#impFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importar(f); }; }
   resetForm(); render();

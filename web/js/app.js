@@ -10,6 +10,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
 const K_ATIV = 'guinchos-ultima-atividade';
 
+/* rótulos das colunas nas tabelas empilhadas (celular): cada célula recebe o nome da sua coluna */
+new MutationObserver(() => {
+  for (const c of document.querySelectorAll('.stack td:not([data-l])')) {
+    let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan;
+    c.dataset.l = c.closest('table')?.tHead?.rows[0]?.cells[i]?.textContent || '';
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
 /* ---------- utilidades de tela ---------- */
 let tt;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3000); }
