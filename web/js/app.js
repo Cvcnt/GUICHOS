@@ -30,8 +30,11 @@ const quando = iso => iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: '
 const emailDe = usuario => `${usuario}@${CFG.dominioUsuarios}`;
 function gerarSenha() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  const r = crypto.getRandomValues(new Uint32Array(10));
-  return Array.from(r, x => A[x % A.length]).join('');
+  for (;;) {
+    const r = crypto.getRandomValues(new Uint32Array(10));
+    const s = Array.from(r, x => A[x % A.length]).join('');
+    if (/[A-Za-z]/.test(s) && /\d/.test(s) && !senhaFraca(s)) return s;
+  }
 }
 function copiar(t) { try { navigator.clipboard.writeText(t).then(() => toast('Copiado'), () => {}); } catch (_) {} }
 function pwToggle(root) {
@@ -40,12 +43,25 @@ function pwToggle(root) {
     i.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar';
   });
 }
+function senhaFraca(senha) {   // mesma regra da função do servidor
+  const s = senha.toLowerCase();
+  if (['senha', 'password', 'qwerty', 'guincho', 'admin', 'mudar', 'trocar'].some(c => s.includes(c))) return true;
+  let seq = 1, rep = 1;
+  for (let i = 1; i < s.length; i++) {
+    const d = s.charCodeAt(i) - s.charCodeAt(i - 1);
+    seq = Math.abs(d) === 1 && (i < 2 || s.charCodeAt(i - 1) - s.charCodeAt(i - 2) === d) ? seq + 1 : (Math.abs(d) === 1 ? 2 : 1);
+    rep = d === 0 ? rep + 1 : 1;
+    if (seq >= 4 || rep >= 4) return true;
+  }
+  return false;
+}
 function regrasSenha(s, usuario) {
   return [
     [s.length >= 8, 'Pelo menos 8 caracteres'],
     [s.length <= 72, 'No máximo 72 caracteres'],
     [!usuario || !s.toLowerCase().includes(usuario.toLowerCase()), 'Não pode conter o nome de usuário'],
-    [/[A-Za-z]/.test(s) && /\d/.test(s), 'Letras e números']
+    [/[A-Za-z]/.test(s) && /\d/.test(s), 'Letras e números'],
+    [!!s && !senhaFraca(s), 'Sem sequências (1234, abcd) ou repetições (1111)']
   ];
 }
 async function chamarFuncao(body) {
@@ -134,18 +150,18 @@ function telaPrimeiroGestor() {
     <p class="note" style="margin:0">Esta tela aparece uma única vez. O gestor criado aqui administra o sistema e cria os outros usuários.</p>
     <div class="msg err hidden" id="pErr" role="alert"></div>
     <form id="fPrim" novalidate>
-      <label>Código de instalação<input id="pCod" autocomplete="off" required spellcheck="false"></label>
+      ${campoSenha('pCod', 'Código de instalação', 'off')}
       <label>Seu nome<input id="pNome" autocomplete="name" required maxlength="60"></label>
       <label>Usuário (para entrar)<input id="pUser" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="30" placeholder="ex.: charles"></label>
       ${campoSenha('pPass', 'Senha', 'new-password')}
       ${campoSenha('pPass2', 'Repita a senha', 'new-password')}
       <ul class="req-list" id="pReq"></ul>
       <button class="btn pri" type="submit" id="pBtn">Criar gestor</button>
-    </form>
-    <p class="note">O código de instalação é o que foi cadastrado no Supabase (Edge Functions → Secrets → CODIGO_INSTALACAO).</p>`);
+    </form>`);
   const req = () => { const u = $('#pUser').value.trim().toLowerCase(), s = $('#pPass').value;
     $('#pReq').innerHTML = regrasSenha(s, u).map(([ok, t]) => `<li class="${ok ? 'ok' : ''}">${ok ? '✓' : '•'} ${t}</li>`).join(''); };
   $('#fPrim').oninput = req; req(); $('#pCod').focus();
+  $('#pUser').addEventListener('input', e => { e.target.value = e.target.value.toLowerCase().replace(/\s/g, ''); });
   $('#fPrim').onsubmit = async e => {
     e.preventDefault();
     const err = $('#pErr'), falha = m => { err.textContent = m; err.classList.remove('hidden'); };
@@ -158,7 +174,7 @@ function telaPrimeiroGestor() {
     $('#pBtn').disabled = true;
     const r = await chamarFuncao({ acao: 'primeiro_gestor', codigo: $('#pCod').value.trim(), usuario, nome, senha });
     $('#pBtn').disabled = false;
-    if (!r.ok) return falha(r.erro);
+    if (!r.ok) { $('#pCod').value = ''; return falha(r.erro); }
     ls.set('guinchos-ultimo-usuario', usuario);
     telaLogin('Gestor criado. Entre com o usuário e a senha que você acabou de definir.');
   };

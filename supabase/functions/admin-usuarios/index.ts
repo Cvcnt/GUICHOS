@@ -30,10 +30,26 @@ function igualSeguro(a: string, b: string) {
   for (let i = 0; i < Math.max(ea.length, eb.length); i++) d |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
   return d === 0;
 }
+// Sequências (1234, abcd, 4321) ou repetições (1111, aaaa) de 4 ou mais caracteres, e senhas muito comuns
+function senhaFraca(senha: string): boolean {
+  const s = senha.toLowerCase();
+  const comuns = ["senha", "password", "qwerty", "guincho", "admin", "mudar", "trocar"];
+  if (comuns.some((c) => s.includes(c))) return true;
+  let seq = 1, rep = 1;
+  for (let i = 1; i < s.length; i++) {
+    const d = s.charCodeAt(i) - s.charCodeAt(i - 1);
+    seq = Math.abs(d) === 1 && (i < 2 || s.charCodeAt(i - 1) - s.charCodeAt(i - 2) === d) ? seq + 1 : (Math.abs(d) === 1 ? 2 : 1);
+    rep = d === 0 ? rep + 1 : 1;
+    if (seq >= 4 || rep >= 4) return true;
+  }
+  return false;
+}
 function validarSenha(senha: unknown, usuario?: string): string | null {
   if (typeof senha !== "string" || senha.length < 8) return "A senha precisa ter pelo menos 8 caracteres.";
   if (senha.length > 72) return "A senha pode ter no máximo 72 caracteres.";
   if (usuario && senha.toLowerCase().includes(usuario)) return "A senha não pode conter o nome de usuário.";
+  if (!/[a-z]/i.test(senha) || !/\d/.test(senha)) return "A senha precisa ter letras e números.";
+  if (senhaFraca(senha)) return "Senha fácil de adivinhar (sequência ou repetição). Escolha outra.";
   return null;
 }
 function validarNome(nome: unknown): string | null {
@@ -56,13 +72,14 @@ async function criarConta(usuario: string, nome: string, papel: string, senha: s
     email: `${usuario}@${DOMINIO}`, password: senha, email_confirm: true,
     app_metadata: { usuario },
   });
-  if (error || !data.user) return { erro: "Não foi possível criar o usuário: " + (error?.message ?? "erro desconhecido") };
+  if (error || !data.user) { console.error("createUser", error); return { erro: "Não foi possível criar o usuário. Tente de novo." }; }
   const { error: e2 } = await admin.from("perfis").insert({
     id: data.user.id, usuario, nome: nome.trim().toUpperCase(), papel, trocar_senha, criado_por,
   });
   if (e2) {
     await admin.auth.admin.deleteUser(data.user.id); // desfaz: perfil não pôde ser criado
-    return { erro: "Não foi possível criar o perfil: " + e2.message };
+    console.error("perfil", e2);
+    return { erro: e2.message.includes("um_gestor_inicial") ? "um_gestor_inicial" : "Não foi possível criar o usuário. Tente de novo." };
   }
   return { id: data.user.id };
 }
@@ -79,16 +96,26 @@ Deno.serve(async (req) => {
     if (acao === "situacao") return resp(200, { precisa_primeiro_gestor: !(await existeGestor()) });
 
     if (acao === "primeiro_gestor") {
-      const codigo = Deno.env.get("CODIGO_INSTALACAO") ?? "";
-      if (!codigo || !igualSeguro(String(body.codigo ?? ""), codigo)) return erro(403, "Código de instalação incorreto.");
       if (await existeGestor()) return erro(409, "O primeiro gestor já foi criado.");
+      const codigo = (Deno.env.get("CODIGO_INSTALACAO") ?? "").trim();
+      if (!codigo) return erro(503, "A instalação ainda não foi liberada no servidor.");
+      // limita tentativas: 5 códigos errados em 15 minutos bloqueiam a instalação por 15 minutos
+      const desde = new Date(Date.now() - 15 * 60000).toISOString();
+      const { count: erros } = await admin.from("auditoria").select("id", { count: "exact", head: true })
+        .eq("acao", "codigo_instalacao_incorreto").gte("em", desde);
+      if ((erros ?? 0) >= 5) return erro(429, "Muitas tentativas. Aguarde 15 minutos.");
+      if (!igualSeguro(String(body.codigo ?? "").trim(), codigo)) {
+        await auditar(null, "codigo_instalacao_incorreto", null, {});
+        await new Promise((r) => setTimeout(r, 800));
+        return erro(403, "Código de instalação incorreto.");
+      }
       const usuario = normUsuario(body.usuario);
       if (!USUARIO_RE.test(usuario)) return erro(400, "Usuário: 3 a 30 letras minúsculas, números, ponto, hífen ou sublinhado.");
       const e = validarNome(body.nome) ?? validarSenha(body.senha, usuario);
       if (e) return erro(400, e);
       // o índice "um_gestor_inicial" garante que só um perfil sem criador existe (corrida entre duas instalações)
       const r = await criarConta(usuario, String(body.nome), "gestor", String(body.senha), null, false);
-      if (r.erro) return erro(400, r.erro.includes("um_gestor_inicial") ? "O primeiro gestor já foi criado." : r.erro);
+      if (r.erro) return erro(400, r.erro === "um_gestor_inicial" ? "O primeiro gestor já foi criado." : r.erro);
       await auditar(r.id!, "primeiro_gestor_criado", r.id!, { usuario });
       return resp(200, { ok: true, usuario });
     }
@@ -129,7 +156,7 @@ Deno.serve(async (req) => {
       const e = validarSenha(body.senha, perfil.usuario);
       if (e) return erro(400, e);
       const { error } = await admin.auth.admin.updateUserById(alvo, { password: String(body.senha) });
-      if (error) return erro(400, "Não foi possível redefinir: " + error.message);
+      if (error) { console.error("redefinir", error); return erro(400, "Não foi possível redefinir a senha. Tente de novo."); }
       // a troca de senha libera o acesso (gatilho); como foi o gestor, exige nova troca no próximo login
       await admin.from("perfis").update({ trocar_senha: true }).eq("id", alvo);
       await auditar(gestorId, "senha_redefinida", alvo, { usuario: perfil.usuario });
